@@ -1,19 +1,22 @@
-class ApiResponse<T> {
+interface ApiResponseProps<T, M = unknown> {
   success: boolean;
   message: string;
-  data: T | null;
-  meta?: any;
-  constructor(
-    success: boolean,
-    message: string,
-    data: T | null = null,
-    meta?: any
-  ) {
-    this.success = success;
-    this.message = message;
-    this.data = data;
-    this.meta = meta;
-  }
+  data?: T | null;
+  meta?: M;
 }
 
-export default ApiResponse;
+const apiResponse = <T, M = unknown>({
+  success,
+  message,
+  data = null,
+  meta,
+}: ApiResponseProps<T, M>) => {
+  return {
+    success,
+    message,
+    data,
+    meta,
+  };
+};
+
+export default apiResponse;

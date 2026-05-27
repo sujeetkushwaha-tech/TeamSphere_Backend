@@ -1,12 +1,8 @@
-import {
-  Request,
-  Response,
-  NextFunction
-} from "express";
+import { Request, Response, NextFunction } from "express";
 
 import AppError from "../utils/AppError";
 
-import ApiResponse from "../utils/ApiResponse";
+import apiResponse from "../utils/apiResponse";
 
 import logger from "../logger/logger";
 
@@ -14,12 +10,10 @@ const errorMiddleware = (
   err: AppError,
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   const statusCode =
-    err.statusCode && Number.isInteger(err.statusCode)
-      ? err.statusCode
-      : 500;
+    err.statusCode && Number.isInteger(err.statusCode) ? err.statusCode : 500;
 
   /* ---------------------- Error Logging ---------------------- */
 
@@ -39,21 +33,17 @@ ${err.stack}
 
   /* --------------------- Error Response --------------------- */
 
-  const response = new ApiResponse(
-    false,
-    err.message || "Internal Server Error",
-    null,
-    {
-      errors: err.errors || null,
-
-      stack:
-        process.env.NODE_ENV === "development"
-          ? err.stack
-          : undefined
-    }
+  res.status(statusCode).json(
+    apiResponse({
+      success: false,
+      message: err.message || "Internal Server Error",
+      data: null,
+      meta: {
+        errors: err.errors || null,
+        stack: process.env.NODE_ENV === "development" ? err.stack : undefined,
+      },
+    }),
   );
-
-  res.status(statusCode).json(response);
 };
 
 export default errorMiddleware;

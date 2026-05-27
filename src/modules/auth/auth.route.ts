@@ -1,23 +1,22 @@
 import { Router } from "express";
+import {
+  registerTenant,
+  login,
+  refreshToken,
+  getMe,
+  logout,
+} from "../auth/auth.controller";
+import { tenantGuard } from "../../common/middlewares/tenant.middleware";
 
 const router = Router();
 
-/**
- * @swagger
- * /auth/test:
- *   get:
- *     summary: Test API
- *     tags:
- *       - Auth
- *     responses:
- *       200:
- *         description: API Working
- */
+// Public
+router.post("/register", registerTenant);
+router.post("/login",    login);
+router.post("/refresh",  refreshToken);
 
-router.get("/test", (req, res) => {
-  res.json({
-    message: "Auth Route Working"
-  });
-});
+// Protected
+router.get( "/me",     tenantGuard, getMe);
+router.post("/logout", tenantGuard, logout);
 
 export default router;
