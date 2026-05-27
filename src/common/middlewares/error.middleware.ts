@@ -7,11 +7,18 @@ import apiResponse from "../utils/apiResponse";
 import logger from "../logger/logger";
 
 const errorMiddleware = (
-  err: AppError,
+  err: any,
   req: Request,
   res: Response,
   next: NextFunction,
 ) => {
+  // MongoDB duplicate key → friendly 409
+  if (err.code === 11000) {
+    const field = Object.keys(err.keyValue ?? {})[0] ?? "field";
+    const value = err.keyValue?.[field];
+    err = new AppError(`${field} "${value}" is already in use`, 409);
+  }
+
   const statusCode =
     err.statusCode && Number.isInteger(err.statusCode) ? err.statusCode : 500;
 

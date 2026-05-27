@@ -11,7 +11,7 @@ router.use(tenantGuard);
 router.get( "/",    getProjects);
 router.post("/",    requireRole("admin", "manager"), createProject);
 router.get( "/:id", getProjectById);
-router.patch("/:id", requireRole("admin", "manager"), updateProject);
+router.put("/:id", requireRole("admin", "manager"), updateProject);
 router.delete("/:id", requireRole("admin"),           deleteProject);
 
 router.post(  "/:id/members",         requireRole("admin", "manager"), addMembers);

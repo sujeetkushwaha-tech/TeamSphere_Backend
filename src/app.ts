@@ -1,3 +1,4 @@
+require('dotenv').config();
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -30,8 +31,8 @@ app.use(express.urlencoded({ extended: true }));
 app.use(
   cors({
     origin: "http://localhost:3000",
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Tenant-ID"],
     credentials: true,
   }),
 );
@@ -59,14 +60,14 @@ app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 /* ----------------------------- Routes ---------------------------- */
 
-app.use("/api/auth",        authLimiter, authRoutes);
-app.use("/api/tenants",     apiLimiter,  tenantRoutes);
-app.use("/api/users",       apiLimiter,  userRoutes);
-app.use("/api/roles",       apiLimiter,  roleRoutes);
-app.use("/api/permissions", apiLimiter,  permissionRoutes);
-app.use("/api/projects",    apiLimiter,  projectRoutes);
-app.use("/api/projects/:projectId/tasks", apiLimiter, taskRoutes);
-app.use("/api/dashboard",   apiLimiter,  dashboardRoutes);
+app.use("/api/v1/auth",        authLimiter, authRoutes);
+app.use("/api/v1/tenants",     apiLimiter,  tenantRoutes);
+app.use("/api/v1/users",       apiLimiter,  userRoutes);
+app.use("/api/v1/roles",       apiLimiter,  roleRoutes);
+app.use("/api/v1/permissions", apiLimiter,  permissionRoutes);
+app.use("/api/v1/projects",    apiLimiter,  projectRoutes);
+app.use("/api/v1/projects/:projectId/tasks", apiLimiter, taskRoutes);
+app.use("/api/v1/dashboard",   apiLimiter,  dashboardRoutes);
 
 /* --------------------------- Not Found --------------------------- */
 

@@ -15,7 +15,7 @@ router.use(tenantGuard);
 router.get( "/",    getRoles);
 router.post("/",    createRole);
 router.get( "/:id", getRoleById);
-router.patch("/:id", updateRole);
+router.put("/:id", updateRole);
 router.delete("/:id", deleteRole);
 
 export default router;

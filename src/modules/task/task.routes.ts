@@ -17,7 +17,7 @@ router.use(tenantGuard);
 router.get( "/",    getTasks);
 router.post("/",    requireRole("admin", "manager"), createTask);
 router.get( "/:id", getTaskById);
-router.patch("/:id", updateTask);  // role check is inside controller (employee = status only)
+router.put("/:id", updateTask);  // role check is inside controller (employee = status only)
 router.delete("/:id", requireRole("admin", "manager"), deleteTask);
 
 // Comments — all roles

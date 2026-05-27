@@ -1,247 +1,269 @@
-import { Request, Response } from "express";
 import { Task } from "./task.model";
 import { Project } from "../project/project.model";
 import { User } from "../user/user.model";
 import { ActivityLog } from "../activity/activity.model";
 
+import asyncHandler from "../../common/utils/asyncHandler";
+import AppError from "../../common/utils/AppError";
+import apiResponse from "../../common/utils/apiResponse";
+import logger from "../../common/logger/logger";
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 /**
- * Task Controller
- * Assignment rules:
- *  - Only Admin/Manager can create, update all fields, delete tasks
- *  - Employee can ONLY update status and add/delete their own comments
- * Tasks are scoped to BOTH tenantId AND projectId.
+ * GET /api/v1/projects/:projectId/tasks
  */
+export const getTasks = asyncHandler(async (req, res) => {
+  const page  = Math.max(1, parseInt(req.query.page  as string) || 1);
+  const limit = Math.min(100, parseInt(req.query.limit as string) || 20);
+  const skip  = (page - 1) * limit;
 
-export const getTasks = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const page  = Math.max(1, parseInt(req.query.page  as string) || 1);
-    const limit = Math.min(100, parseInt(req.query.limit as string) || 20);
-    const skip  = (page - 1) * limit;
+  const project = await Project.findOne({
+    _id: req.params.projectId, tenantId: req.tenantId, isDeleted: false,
+  }).lean();
+  if (!project) throw new AppError("Project not found", 404);
 
-    const project = await Project.findOne({
-      _id: req.params.projectId,
+  const filter: Record<string, unknown> = {
+    tenantId:  req.tenantId,
+    projectId: req.params.projectId,
+    isDeleted: false,
+  };
+
+  if (req.query.status)     filter.status   = req.query.status;
+  if (req.query.priority)   filter.priority = req.query.priority;
+  if (req.query.assignedTo) filter.assignedTo = { $in: [req.query.assignedTo] };
+  if (req.query.mine === "true") filter.assignedTo = { $in: [req.userId] };
+
+  if (req.query.overdue === "true") {
+    filter.dueDate = { $lt: new Date(), $ne: null };
+    filter.status  = { $ne: "done" };
+  }
+
+  const [tasks, total] = await Promise.all([
+    Task.find(filter)
+      .populate("assignedTo",         "name email avatar")
+      .populate("createdBy",          "name email")
+      .populate("comments.createdBy", "name avatar")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean({ virtuals: true }),
+    Task.countDocuments(filter),
+  ]);
+
+  res.status(200).json(
+    apiResponse({
+      success: true,
+      message: "Tasks fetched",
+      data: { tasks, pagination: { page, limit, total, pages: Math.ceil(total / limit) } },
+    }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * GET /api/v1/projects/:projectId/tasks/:id
+ */
+export const getTaskById = asyncHandler(async (req, res) => {
+  const task = await Task.findOne({
+    _id: req.params.id, projectId: req.params.projectId, tenantId: req.tenantId, isDeleted: false,
+  })
+    .populate("assignedTo",         "name email avatar")
+    .populate("createdBy",          "name email avatar")
+    .populate("comments.createdBy", "name avatar")
+    .lean({ virtuals: true });
+
+  if (!task) throw new AppError("Task not found", 404);
+
+  res.status(200).json(
+    apiResponse({ success: true, message: "Task fetched", data: { task } }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * POST /api/v1/projects/:projectId/tasks
+ * Admin/Manager only.
+ */
+export const createTask = asyncHandler(async (req, res) => {
+  const { title, description, assignedTo, priority, status, dueDate } = req.body;
+
+  const project = await Project.findOne({
+    _id: req.params.projectId, tenantId: req.tenantId, isDeleted: false,
+  }).lean();
+  if (!project) throw new AppError("Project not found", 404);
+
+  const assignedToArr: string[] = Array.isArray(assignedTo) ? assignedTo : (assignedTo ? [assignedTo] : []);
+
+  if (assignedToArr.length > 0) {
+    const count = await User.countDocuments({
+      _id: { $in: assignedToArr },
       tenantId: req.tenantId,
       isDeleted: false,
-    }).lean();
-    if (!project) { res.status(404).json({ message: "Project not found" }); return; }
-
-    const filter: Record<string, unknown> = {
-      tenantId:  req.tenantId,
-      projectId: req.params.projectId,
-      isDeleted: false,
-    };
-
-    if (req.query.status)     filter.status     = req.query.status;
-    if (req.query.priority)   filter.priority   = req.query.priority;
-    if (req.query.assignedTo) filter.assignedTo = req.query.assignedTo;
-    if (req.query.mine === "true") filter.assignedTo = req.userId;
-
-    // Overdue filter
-    if (req.query.overdue === "true") {
-      filter.dueDate = { $lt: new Date(), $ne: null };
-      filter.status  = { $ne: "done" };
-    }
-
-    const [tasks, total] = await Promise.all([
-      Task.find(filter)
-        .populate("assignedTo", "name email avatar")
-        .populate("createdBy", "name email")
-        .populate("comments.createdBy", "name avatar")
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean({ virtuals: true }),
-      Task.countDocuments(filter),
-    ]);
-
-    res.status(200).json({
-      tasks,
-      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     });
-  } catch (err: unknown) {
-    res.status(500).json({ message: err instanceof Error ? err.message : "Server error" });
+    if (count !== assignedToArr.length) throw new AppError("One or more assignees do not belong to this tenant", 400);
   }
-};
 
-export const getTaskById = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const task = await Task.findOne({
-      _id: req.params.id,
-      projectId: req.params.projectId,
-      tenantId:  req.tenantId,
-      isDeleted: false,
-    })
-      .populate("assignedTo", "name email avatar")
-      .populate("createdBy",  "name email avatar")
-      .populate("comments.createdBy", "name avatar")
-      .lean({ virtuals: true });
+  const task = await Task.create({
+    tenantId:   req.tenantId as string,
+    projectId:  req.params.projectId as string,
+    title,
+    description,
+    assignedTo: assignedToArr,
+    priority:   priority || "medium",
+    status:     status   || "todo",
+    dueDate:    dueDate  || null,
+    createdBy:  req.userId,
+  });
 
-    if (!task) { res.status(404).json({ message: "Task not found" }); return; }
-    res.status(200).json({ task });
-  } catch (err: unknown) {
-    res.status(500).json({ message: err instanceof Error ? err.message : "Server error" });
-  }
-};
+  await ActivityLog.create({
+    tenantId:   req.tenantId as string,
+    userId:     req.userId,
+    action:     "task.create",
+    resource:   "task",
+    resourceId: task._id,
+    meta:       { title, projectId: req.params.projectId },
+  });
 
-// Admin/Manager only
-export const createTask = async (req: Request, res: Response): Promise<void> => {
-  try {
+  logger.info(`Task created: "${title}" | project: ${req.params.projectId} | by: ${req.userId}`);
+
+  res.status(201).json(
+    apiResponse({ success: true, message: "Task created", data: { task } }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * PATCH /api/v1/projects/:projectId/tasks/:id
+ */
+export const updateTask = asyncHandler(async (req, res) => {
+  const isEmployee = req.role === "employee";
+
+  let updateData: Record<string, unknown>;
+
+  if (isEmployee) {
+    if (!req.body.status) throw new AppError("Employees can only update task status", 400);
+    updateData = { status: req.body.status };
+  } else {
     const { title, description, assignedTo, priority, status, dueDate } = req.body;
 
-    const project = await Project.findOne({
-      _id: req.params.projectId,
-      tenantId: req.tenantId,
-      isDeleted: false,
-    }).lean();
-    if (!project) { res.status(404).json({ message: "Project not found" }); return; }
+    const assignedToArr: string[] = Array.isArray(assignedTo) ? assignedTo : (assignedTo ? [assignedTo] : []);
 
-    if (assignedTo) {
-      const assignee = await User.findOne({
-        _id: assignedTo, tenantId: req.tenantId, isDeleted: false,
-      }).lean();
-      if (!assignee) {
-        res.status(400).json({ message: "Assignee does not belong to this tenant" });
-        return;
-      }
+    if (assignedToArr.length > 0) {
+      const count = await User.countDocuments({
+        _id: { $in: assignedToArr },
+        tenantId: req.tenantId,
+        isDeleted: false,
+      });
+      if (count !== assignedToArr.length) throw new AppError("One or more assignees do not belong to this tenant", 400);
     }
 
-    const task = await Task.create({
-      tenantId:  req.tenantId as string,
-      projectId: req.params.projectId as string,
-      title, description,
-      assignedTo: assignedTo || null,
-      priority:   priority   || "medium",
-      status:     status     || "todo",
-      dueDate:    dueDate    || null,
-      createdBy:  req.userId,
-    });
-
-    await ActivityLog.create({
-      tenantId: req.tenantId as string, userId: req.userId,
-      action: "task.create", resource: "task", resourceId: task._id,
-      meta: { title, projectId: req.params.projectId },
-    });
-
-    res.status(201).json({ message: "Task created", task });
-  } catch (err: unknown) {
-    res.status(500).json({ message: err instanceof Error ? err.message : "Server error" });
+    updateData = { title, description, assignedTo: assignedToArr, priority, status, dueDate };
   }
-};
+
+  const task = await Task.findOneAndUpdate(
+    { _id: req.params.id, projectId: req.params.projectId, tenantId: req.tenantId, isDeleted: false },
+    { $set: updateData },
+    { new: true, runValidators: true },
+  )
+    .populate("assignedTo", "name email avatar")
+    .populate("createdBy",  "name email");
+
+  if (!task) throw new AppError("Task not found", 404);
+
+  await ActivityLog.create({
+    tenantId:   req.tenantId as string,
+    userId:     req.userId,
+    action:     "task.update",
+    resource:   "task",
+    resourceId: task._id,
+    meta:       updateData,
+  });
+
+  res.status(200).json(
+    apiResponse({ success: true, message: "Task updated", data: { task } }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * PATCH /api/projects/:projectId/tasks/:id
- * Admin/Manager: can update all fields
- * Employee: can ONLY update status
+ * DELETE /api/v1/projects/:projectId/tasks/:id
  */
-export const updateTask = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const isEmployee = req.role === "employee";
+export const deleteTask = asyncHandler(async (req, res) => {
+  const task = await Task.findOneAndUpdate(
+    { _id: req.params.id, projectId: req.params.projectId, tenantId: req.tenantId, isDeleted: false },
+    { $set: { isDeleted: true } },
+    { new: true },
+  );
 
-    let updateData: Record<string, unknown>;
+  if (!task) throw new AppError("Task not found", 404);
 
-    if (isEmployee) {
-      // Employees can ONLY change status
-      if (!req.body.status) {
-        res.status(400).json({ message: "Employees can only update task status" });
-        return;
-      }
-      updateData = { status: req.body.status };
-    } else {
-      // Admin/Manager can update all fields
-      const { title, description, assignedTo, priority, status, dueDate } = req.body;
+  await ActivityLog.create({
+    tenantId:   req.tenantId as string,
+    userId:     req.userId,
+    action:     "task.delete",
+    resource:   "task",
+    resourceId: task._id,
+    meta:       {},
+  });
 
-      if (assignedTo) {
-        const assignee = await User.findOne({
-          _id: assignedTo, tenantId: req.tenantId, isDeleted: false,
-        }).lean();
-        if (!assignee) {
-          res.status(400).json({ message: "Assignee does not belong to this tenant" });
-          return;
-        }
-      }
-      updateData = { title, description, assignedTo, priority, status, dueDate };
-    }
+  logger.info(`Task soft-deleted: ${task._id} | by: ${req.userId}`);
 
-    const task = await Task.findOneAndUpdate(
-      { _id: req.params.id, projectId: req.params.projectId, tenantId: req.tenantId, isDeleted: false },
-      { $set: updateData },
-      { new: true, runValidators: true }
-    )
-      .populate("assignedTo", "name email avatar")
-      .populate("createdBy",  "name email");
+  res.status(200).json(
+    apiResponse({ success: true, message: "Task deleted" }),
+  );
+});
 
-    if (!task) { res.status(404).json({ message: "Task not found" }); return; }
+// ─── Comments ─────────────────────────────────────────────────────────────────
 
-    await ActivityLog.create({
-      tenantId: req.tenantId as string, userId: req.userId,
-      action: "task.update", resource: "task", resourceId: task._id,
-      meta: updateData,
-    });
+/**
+ * POST /api/v1/projects/:projectId/tasks/:id/comments
+ */
+export const addComment = asyncHandler(async (req, res) => {
+  const { content } = req.body;
+  if (!content?.trim()) throw new AppError("Comment content is required", 400);
 
-    res.status(200).json({ message: "Task updated", task });
-  } catch (err: unknown) {
-    res.status(500).json({ message: err instanceof Error ? err.message : "Server error" });
-  }
-};
+  const task = await Task.findOneAndUpdate(
+    { _id: req.params.id, projectId: req.params.projectId, tenantId: req.tenantId, isDeleted: false },
+    { $push: { comments: { content, createdBy: req.userId } } },
+    { new: true },
+  ).populate("comments.createdBy", "name avatar");
 
-// Admin/Manager only
-export const deleteTask = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const task = await Task.findOneAndUpdate(
-      { _id: req.params.id, projectId: req.params.projectId, tenantId: req.tenantId, isDeleted: false },
-      { $set: { isDeleted: true } },
-      { new: true }
-    );
-    if (!task) { res.status(404).json({ message: "Task not found" }); return; }
+  if (!task) throw new AppError("Task not found", 404);
 
-    await ActivityLog.create({
-      tenantId: req.tenantId as string, userId: req.userId,
-      action: "task.delete", resource: "task", resourceId: task._id, meta: {},
-    });
+  const newComment = task.comments[task.comments.length - 1];
 
-    res.status(200).json({ message: "Task deleted" });
-  } catch (err: unknown) {
-    res.status(500).json({ message: err instanceof Error ? err.message : "Server error" });
-  }
-};
+  res.status(201).json(
+    apiResponse({ success: true, message: "Comment added", data: { comment: newComment } }),
+  );
+});
 
-// ─── Comments (all roles) ─────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 
-export const addComment = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { content } = req.body;
-    const task = await Task.findOneAndUpdate(
-      { _id: req.params.id, projectId: req.params.projectId, tenantId: req.tenantId, isDeleted: false },
-      { $push: { comments: { content, createdBy: req.userId } } },
-      { new: true }
-    ).populate("comments.createdBy", "name avatar");
+/**
+ * DELETE /api/v1/projects/:projectId/tasks/:id/comments/:commentId
+ */
+export const deleteComment = asyncHandler(async (req, res) => {
+  const task = await Task.findOneAndUpdate(
+    {
+      _id:                   req.params.id,
+      projectId:             req.params.projectId,
+      tenantId:              req.tenantId,
+      isDeleted:             false,
+      "comments._id":        req.params.commentId,
+      "comments.createdBy":  req.userId,
+    },
+    { $pull: { comments: { _id: req.params.commentId } } },
+    { new: true },
+  );
 
-    if (!task) { res.status(404).json({ message: "Task not found" }); return; }
+  if (!task) throw new AppError("Comment not found or not authorized", 404);
 
-    const newComment = task.comments[task.comments.length - 1];
-    res.status(201).json({ message: "Comment added", comment: newComment });
-  } catch (err: unknown) {
-    res.status(500).json({ message: err instanceof Error ? err.message : "Server error" });
-  }
-};
-
-export const deleteComment = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const task = await Task.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        projectId: req.params.projectId,
-        tenantId:  req.tenantId,
-        isDeleted: false,
-        "comments._id":       req.params.commentId,
-        "comments.createdBy": req.userId,  // only author
-      },
-      { $pull: { comments: { _id: req.params.commentId } } },
-      { new: true }
-    );
-    if (!task) { res.status(404).json({ message: "Comment not found or not authorized" }); return; }
-    res.status(200).json({ message: "Comment deleted" });
-  } catch (err: unknown) {
-    res.status(500).json({ message: err instanceof Error ? err.message : "Server error" });
-  }
-};
+  res.status(200).json(
+    apiResponse({ success: true, message: "Comment deleted" }),
+  );
+});

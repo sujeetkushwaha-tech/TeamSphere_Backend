@@ -13,28 +13,10 @@ const tenantSchema = new mongoose.Schema(
       trim: true,
     },
 
-    // URL-safe unique identifier for the tenant (e.g. "acme-corp")
-    // Used for subdomain routing or API headers (x-tenant-slug)
-    slug: {
-      type: String,
-      required: true,
-      lowercase: true,
-      trim: true,
-    },
-
-    // Contact email for billing/notifications
     email: {
       type: String,
-      required: true,
-      lowercase: true,
       trim: true,
-    },
-
-    // Subscription plan - useful for feature-gating per tenant
-    plan: {
-      type: String,
-      enum: ["free", "starter", "pro", "enterprise"],
-      default: "free",
+      lowercase: true,
     },
 
     status: {
@@ -51,16 +33,6 @@ const tenantSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
-);
-
-// Slug must be unique only among non-deleted tenants.
-// This allows reuse of a slug if a tenant is soft-deleted.
-tenantSchema.index(
-  { slug: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { isDeleted: false },
   }
 );
 

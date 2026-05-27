@@ -1,148 +1,116 @@
-import { Request, Response } from "express";
 import { Permission } from "./permission.model";
 
-/**
- * Permission Controller
- * Manages permissions scoped to the current tenant.
- * Global/system permissions (tenantId = null) are read-only for tenants.
- */
+import asyncHandler from "../../common/utils/asyncHandler";
+import AppError from "../../common/utils/AppError";
+import apiResponse from "../../common/utils/apiResponse";
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * GET /api/permissions
- * List all permissions available to this tenant:
- * — global system permissions (tenantId = null)
- * — tenant-specific custom permissions
+ * GET /api/v1/permissions
+ * Returns global system permissions + tenant-specific permissions.
  */
-export const getPermissions = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const filter: Record<string, unknown> = {
-      $or: [
-        { tenantId: req.tenantId, isDeleted: false },
-        { tenantId: null, isDeleted: false },
-      ],
-    };
+export const getPermissions = asyncHandler(async (req, res) => {
+  const filter: Record<string, unknown> = {
+    $or: [
+      { tenantId: req.tenantId, isDeleted: false },
+      { tenantId: null, isDeleted: false },
+    ],
+  };
 
-    // Optional filters
-    if (req.query.resource) filter.resource = req.query.resource;
-    if (req.query.action)   filter.action   = req.query.action;
+  if (req.query.resource) filter.resource = req.query.resource;
+  if (req.query.action)   filter.action   = req.query.action;
 
-    const permissions = await Permission.find(filter)
-      .sort({ resource: 1, action: 1 })
-      .lean();
+  const permissions = await Permission.find(filter)
+    .sort({ resource: 1, action: 1 })
+    .lean();
 
-    res.status(200).json({ permissions });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Server error";
-    res.status(500).json({ message });
-  }
-};
+  res.status(200).json(
+    apiResponse({ success: true, message: "Permissions fetched", data: { permissions } }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * GET /api/permissions/:id
- * Get a single permission by ID.
+ * GET /api/v1/permissions/:id
  */
-export const getPermissionById = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const permission = await Permission.findOne({
-      _id: req.params.id,
-      $or: [
-        { tenantId: req.tenantId, isDeleted: false },
-        { tenantId: null, isDeleted: false },
-      ],
-    }).lean();
+export const getPermissionById = asyncHandler(async (req, res) => {
+  const permission = await Permission.findOne({
+    _id: req.params.id,
+    $or: [
+      { tenantId: req.tenantId, isDeleted: false },
+      { tenantId: null, isDeleted: false },
+    ],
+  }).lean();
 
-    if (!permission) {
-      res.status(404).json({ message: "Permission not found" });
-      return;
-    }
+  if (!permission) throw new AppError("Permission not found", 404);
 
-    res.status(200).json({ permission });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Server error";
-    res.status(500).json({ message });
-  }
-};
+  res.status(200).json(
+    apiResponse({ success: true, message: "Permission fetched", data: { permission } }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * POST /api/permissions
- * Create a custom permission for this tenant.
+ * POST /api/v1/permissions
  */
-export const createPermission = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { name, description, resource, action } = req.body;
+export const createPermission = asyncHandler(async (req, res) => {
+  const { name, description, resource, action } = req.body;
 
-    const permission = await Permission.create({
-      tenantId: req.tenantId,
-      name,
-      description,
-      resource,
-      action,
-      isSystem: false,
-    });
+  const permission = await Permission.create({
+    tenantId: req.tenantId,
+    name,
+    description,
+    resource,
+    action,
+    isSystem: false,
+  });
 
-    res.status(201).json({ message: "Permission created", permission });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Server error";
-    res.status(500).json({ message });
-  }
-};
+  res.status(201).json(
+    apiResponse({ success: true, message: "Permission created", data: { permission } }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * PATCH /api/permissions/:id
- * Update a custom tenant permission. System permissions cannot be modified.
+ * PATCH /api/v1/permissions/:id
+ * System permissions cannot be modified.
  */
-export const updatePermission = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { name, description, resource, action } = req.body;
+export const updatePermission = asyncHandler(async (req, res) => {
+  const { name, description, resource, action } = req.body;
 
-    const permission = await Permission.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        tenantId: req.tenantId,   // only tenant-owned, not global
-        isSystem: false,
-        isDeleted: false,
-      },
-      { $set: { name, description, resource, action } },
-      { new: true, runValidators: true }
-    );
+  const permission = await Permission.findOneAndUpdate(
+    { _id: req.params.id, tenantId: req.tenantId, isSystem: false, isDeleted: false },
+    { $set: { name, description, resource, action } },
+    { new: true, runValidators: true },
+  );
 
-    if (!permission) {
-      res.status(404).json({ message: "Permission not found or is a system permission" });
-      return;
-    }
+  if (!permission) throw new AppError("Permission not found or is a system permission", 404);
 
-    res.status(200).json({ message: "Permission updated", permission });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Server error";
-    res.status(500).json({ message });
-  }
-};
+  res.status(200).json(
+    apiResponse({ success: true, message: "Permission updated", data: { permission } }),
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * DELETE /api/permissions/:id
- * Soft-delete a custom tenant permission. System permissions cannot be deleted.
+ * DELETE /api/v1/permissions/:id
+ * System permissions cannot be deleted.
  */
-export const deletePermission = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const permission = await Permission.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        tenantId: req.tenantId,
-        isSystem: false,
-        isDeleted: false,
-      },
-      { $set: { isDeleted: true } },
-      { new: true }
-    );
+export const deletePermission = asyncHandler(async (req, res) => {
+  const permission = await Permission.findOneAndUpdate(
+    { _id: req.params.id, tenantId: req.tenantId, isSystem: false, isDeleted: false },
+    { $set: { isDeleted: true } },
+    { new: true },
+  );
 
-    if (!permission) {
-      res.status(404).json({ message: "Permission not found or cannot be deleted" });
-      return;
-    }
+  if (!permission) throw new AppError("Permission not found or cannot be deleted", 404);
 
-    res.status(200).json({ message: "Permission deleted" });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Server error";
-    res.status(500).json({ message });
-  }
-};
+  res.status(200).json(
+    apiResponse({ success: true, message: "Permission deleted" }),
+  );
+});

@@ -16,7 +16,7 @@ router.use(tenantGuard, superAdminGuard);
 router.get( "/",    getAllTenants);
 router.post("/",    createTenant);
 router.get( "/:id", getTenantById);
-router.patch("/:id", updateTenant);
+router.put("/:id", updateTenant);
 router.delete("/:id", deleteTenant);
 
 export default router;

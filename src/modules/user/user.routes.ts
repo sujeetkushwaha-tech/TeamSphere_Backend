@@ -18,7 +18,7 @@ router.get("/", getUsers);
 router.post("/invite", inviteUser);
 router.patch("/me/password", changePassword);
 router.get("/:id", getUserById);
-router.patch("/:id", updateUser);
+router.put("/:id", updateUser);
 router.delete("/:id", deleteUser);
 
 export default router;
