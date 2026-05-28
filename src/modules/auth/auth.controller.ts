@@ -14,58 +14,6 @@ import logger from "../../common/logger/logger";
 const hashToken = (token: string) =>
   crypto.createHash("sha256").update(token).digest("hex");
 
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * POST /api/v1/auth/register
- * Creates Tenant + Admin user. Returns access + refresh tokens.
- */
-export const registerTenant = asyncHandler(async (req, res) => {
-  const { tenantName, slug, tenantEmail, adminName, adminEmail, adminPassword } = req.body;
-
-  const existing = await Tenant.findOne({ slug, isDeleted: false });
-  if (existing) throw new AppError("Tenant slug already in use", 409);
-
-  const tenant = await Tenant.create({
-    name: tenantName, slug, email: tenantEmail, plan: "free", status: "active",
-  });
-
-  const hashed = await bcrypt.hash(adminPassword, 12);
-
-  const user = await User.create({
-    tenantId: tenant._id,
-    name: adminName,
-    email: adminEmail,
-    password: hashed,
-    role: "admin",
-    status: "active",
-  });
-
-  const accessToken  = generateAccessToken({ userId: String(user._id), tenantId: String(tenant._id), role: user.role });
-  const refreshToken = generateRefreshToken({ userId: String(user._id) });
-
-  user.refreshToken = hashToken(refreshToken);
-  user.lastLoginAt  = new Date();
-  await user.save();
-
-  logger.info(`New tenant registered: ${tenant.slug} | admin: ${adminEmail}`);
-
-  res.status(201).json(
-    apiResponse({
-      success: true,
-      message: "Tenant registered successfully",
-      data: {
-        accessToken,
-        refreshToken,
-        tenant: { id: tenant._id, name: tenant.name, slug: tenant.slug },
-        user:   { id: user._id, name: user.name, email: user.email, role: user.role },
-      },
-    }),
-  );
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
  * POST /api/v1/auth/login
  * Validates credentials and issues JWT tokens directly.

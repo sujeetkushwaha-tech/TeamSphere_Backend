@@ -131,7 +131,7 @@ const seedDefaultData = async () => {
         email: SUPER_ADMIN_EMAIL,
         password: hashedPassword,
         role: "super-admin",
-        roleId: undefined,
+        // roleId: undefined,
       });
       console.log(`Created super admin: ${SUPER_ADMIN_EMAIL}`);
     } else {
