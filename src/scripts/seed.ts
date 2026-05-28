@@ -34,7 +34,7 @@ const defaultPermissions: Array<{ name: string; resource: string; action: Permis
 ];
 
 const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || "superadmin@teamsphere.com";
-const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD || "admin123456";
+const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD || "SuperAdmin@123";
 const SUPER_ADMIN_NAME = process.env.SUPER_ADMIN_NAME || "Super Admin";
 
 const seedDefaultData = async () => {
@@ -74,27 +74,32 @@ const seedDefaultData = async () => {
         name: "super-admin",
         description: "Super Administrator with all permissions",
         isDefault: true,
+        isSystem: true,
         permissions: (permissions as any[]).map((p: any) => p._id),
       },
       {
         name: "admin",
         description: "Administrator with full access",
         isDefault: true,
-        permissions: [permMap("manage-users"), permMap("manage-projects"), permMap("manage-tasks")].filter(Boolean) as mongoose.Types.ObjectId[],
+        isSystem: true,
+        permissions: [permMap("manage-users"), permMap("manage-projects"), permMap("manage-tasks"), permMap("read-dashboard"), permMap("manage-dashboard")].filter(Boolean) as mongoose.Types.ObjectId[],
       },
       {
         name: "manager",
         description: "Manager with project and task management access",
         isDefault: true,
+        isSystem: true,
         permissions: [permMap("read-users"), permMap("create-users"), permMap("update-users"),
                       permMap("create-projects"), permMap("read-projects"), permMap("update-projects"),
-                      permMap("create-tasks"), permMap("read-tasks"), permMap("update-tasks")].filter(Boolean) as mongoose.Types.ObjectId[],
+                      permMap("create-tasks"), permMap("read-tasks"), permMap("update-tasks"),
+                      permMap("read-dashboard")].filter(Boolean) as mongoose.Types.ObjectId[],
       },
       {
         name: "employee",
         description: "Employee with limited access",
         isDefault: true,
-        permissions: [permMap("read-projects"), permMap("read-tasks")].filter(Boolean) as mongoose.Types.ObjectId[],
+        isSystem: true,
+        permissions: [permMap("read-projects"), permMap("read-tasks"), permMap("read-dashboard")].filter(Boolean) as mongoose.Types.ObjectId[],
       },
     ];
     
